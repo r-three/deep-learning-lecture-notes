@@ -42,7 +42,7 @@ The summed gradient $\bm{g}$ is fed to an optimizer such as Adam (Lecture 4), wh
 **Memory.** Four things must sit in memory at once, and each grows the footprint:
 
 - **Parameters.** We can only compute $\bm{W}\bm{h}$ if $\bm{W}$ and $\bm{h}$ are in memory.
-- **Batch size.** A larger batch means loading more activations $\bm{h}$ at once.
+- **Batch activations.** A larger batch means loading more activations $\bm{h}$ at once.
 - **Cached activations.** Backpropagation caches the forward-pass activations so the backward pass does not recompute them (Lecture 2); those caches grow with the batch.
 - **Optimizer states.** Adam keeps a running mean of the gradient and of the squared gradient, each the size of the parameters — so training with Adam needs about three times the memory of the parameters alone. SGD keeps no such state, so its memory cost is a third of Adam's; momentum sits in between. (Both ratios count only parameters and optimizer states; the gradient is one more copy for every optimizer.)
 
@@ -122,7 +122,7 @@ The bubble can be shrunk. The standard idea is to split the batch into smaller *
 
 Beyond parallelization, several general techniques make training smaller or faster.
 
-**Floating-point precision.** We represent real numbers in a floating-point format, and there are several to choose from, trading storage and speed against precision and range. A floating-point number has a sign bit, some bits for the value, and some **exponent** bits that scale it up or down. The usual, safe choice for neural network training is `float32`, with 8 exponent bits; `float64` is overkill. Halving the storage — and often roughly doubling the speed — invites a 16-bit format.
+**Floating-point precision.** We represent real numbers in a floating-point format, and there are several to choose from, trading storage and speed against precision and range. A floating-point number has a sign bit, some **mantissa** bits for the significant digits, and some **exponent** bits that scale it up or down. The usual, safe choice for neural network training is `float32`, with 8 exponent bits; `float64` is overkill. Halving the storage — and often roughly doubling the speed — invites a 16-bit format.
 
 ```{=html}
 <div style="overflow-x:auto; margin:1.5rem 0;">
@@ -135,13 +135,13 @@ The obvious 16-bit format, `float16`, has 5 exponent bits. This is unstable: wit
 
 **Gradient accumulation.** A larger batch costs more memory. To use a batch larger than fits on the GPU, split it into **microbatches**: compute the gradient for one microbatch, add it to a running sum (kept, say, in CPU memory), compute the next, add it, and only after enough microbatches update the parameters. Since the batch gradient is a sum over examples, doing the sum sequentially gives an identical result while never holding the full batch at once — an effectively larger batch than memory allows, which matters when a small batch would make training unstable.
 
-**Activation rematerialization.** Backpropagation's caching of forward-pass activations is an optimization we can decline. If the caches are exhausting memory, we can simply not cache, and instead **recompute** the activations during the backward pass. This trades memory for compute: the backward pass, normally about twice the cost of the forward pass, grows more expensive — in the extreme, roughly quadratically. It is usually an act of desperation to fit a larger batch, but it is available. (Most people call this *checkpointing* or *gradient checkpointing*; *rematerialization* is a more descriptive name for recomputing rather than caching.)
+**Activation rematerialization.** Backpropagation's caching of forward-pass activations is an optimization we can decline. If the caches are exhausting memory, we can simply not cache, and instead **recompute** the activations during the backward pass. This trades memory for compute: the backward pass, normally about twice the cost of the forward pass, grows more expensive — in the extreme, roughly quadratically in the number of layers. It is usually an act of desperation to fit a larger batch, but it is available. (Most people call this *checkpointing* or *gradient checkpointing*; *rematerialization* is a more descriptive name for recomputing rather than caching.)
 
 ---
 
 ## Fairness, Accountability, and Transparency {#sec-fairness}
 
-The rest of the course studied the technology itself. We now turn to its impact — what can go right and wrong when these models are applied to real problems. There is no settled name for this cluster of concerns; we use the standard term **fairness, accountability, and transparency**.
+The rest of the course studied the technology itself. We now turn to its impact — what can go right and wrong when these models are applied to real problems. There is no settled name for this cluster of concerns; we use a common term **fairness, accountability, and transparency**.
 
 The setting to keep in mind is classifying people. Many applications are not about people — house prices, cats versus dogs, machine translation — but many are, and there the central fact is this: a machine learning model can have **different performance on different subgroups** of its data. A cat-versus-dog classifier might simply be worse at Pomeranians. When the data is people, "subgroup" can mean a demographic group, and the differing performance can do real harm. Three examples run through this part.
 
@@ -163,7 +163,7 @@ Why might a model perform differently across groups? Several sources.
 
 **Distribution shift.** The broadest source is that we train on data from one distribution but deploy on another. We collect input–output pairs from a distribution $p(\bm{x}, y)$ and then test on a different distribution $\hat{p}(\bm{x}, y)$. This violates the assumption, standing since Lecture 1, that training and test data are drawn independently from the *same* distribution (the i.i.d. assumption). In practice that assumption almost never holds exactly, because the world changes over time: data collected in 2010 and a model deployed in 2020 will generally see different distributions. Distribution shift is the norm, not the exception.
 
-**Issues with the dataset.** The data may carry patterns we do not want the model to reproduce. A language model scraped from the internet is trained on text written from an enormous variety of perspectives, some of which a given user will find problematic — meaning, in the end, that it does not reflect that user's values. A model trained on such data can, and in the maximum-likelihood sense *should*, mimic it: if a pattern is in the data, the model learns it. The natural response — inspect the data and remove or edit what conflicts with our values — runs into scale. These datasets are often unfathomably large, tens of trillions of tokens, far too large to audit by hand. So the auditing is offloaded to a program, which may itself be imprecise.
+**Issues with the dataset.** The data may carry patterns we do not want the model to reproduce. A language model trained on text scraped from the internet sees text written from an enormous variety of perspectives, some of which a given user will find problematic — meaning, in the end, that it does not reflect that user's values. A model trained on such data can, and in the maximum-likelihood sense *should*, mimic it: if a pattern is in the data, the model learns it. The natural response — inspect the data and remove or edit what conflicts with our values — runs into scale. These datasets are often unfathomably large, tens of trillions of tokens, far too large to audit by hand. So the auditing is offloaded to a program, which may itself be imprecise.
 
 **Representativeness.** A related question is who a dataset represents — who participated in creating it, whose values it encodes, and who decided how to collect and curate it. Some demographic groups and geographic regions are better represented on the internet than others. And in a task like the skin-cancer classifier, if we gather lesion photos from one hospital serving one population but deploy globally, the local skin characteristics will not match the world's. Two concrete cases:
 
@@ -215,7 +215,7 @@ These principles are plainly too simple to be the whole answer, but they are a p
 **Key takeaways from Lecture 12:**
 
 - Neural networks run on **accelerators** with fixed memory, and models keep growing (ELMo's ~100M parameters in 2018 to PaLM's ~540B in 2022), so training must be **distributed** across many accelerators.
-- Abstractly, a network is a stack of matrix–vector products $\bm{W}\bm{h}$; training memory is spent on **parameters, batch size, cached activations, and optimizer states** (Adam needs ~3× the parameters), and compute on the forward pass, the gradient, and the batch sum.
+- Abstractly, a network is a stack of matrix–vector products $\bm{W}\bm{h}$; training memory is spent on **parameters, batch activations, cached activations, and optimizer states** (Adam needs ~3× the parameters), and compute on the forward pass, the gradient, and the batch sum.
 - **Data parallelism** replicates the model and splits the batch — simple, low communication, but requires the whole model to fit on each device and depends on batch size. **Tensor parallelism** splits each weight matrix across devices — fits larger models, but communicates every matrix product. **Pipeline parallelism** splits the model by layers — low-ish communication, but leaves devices idle in the **bubble** and gives no speedup on its own.
 - Further engineering tricks: lower-precision formats (`bfloat16` keeps `float32`'s 8 exponent bits for stability, unlike `float16`), **mixed precision** (high-precision weights, low-precision everything else), **gradient accumulation** (sum microbatch gradients for a larger effective batch), and **activation rematerialization** (recompute activations to save memory at the cost of compute).
 - A model can have **different performance on different subgroups** of people (skin-cancer diagnosis, facial recognition, sentencing); this is detected by **measuring accuracy per subgroup**, which itself requires subjective grouping.
